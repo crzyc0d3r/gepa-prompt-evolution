@@ -51,7 +51,10 @@ capability entirely, you still need fine-tuning.
 | File | Responsibility |
 | --- | --- |
 | `gepa.py` | The optimizer: candidate pool, Pareto front/prune/sample, minibatch reflect-mutate-accept loop. Task-agnostic. |
-| `toy_task.py` | Offline two-hop QA system, dataset, feedback function `mu_f`, rule-based `MockReflector`. |
+| `toy_task.py` | Offline two-hop QA system, feedback function `mu_f`, rule-based `MockReflector`. |
+| `sdk_example/geography.py` | Shared place and region documents, retrieval, and 12 labeled questions for both implementations. |
+| `sdk_example/compile_geography.py` | Compiles a DSPy population predictor with GEPA, scores validation candidates, and runs the selected predictor on a held-out region. |
+| `sdk_example/test_compile.py` | Checks the region splits, diagnostic feedback, and the result of the offline SDK compile. |
 | `llm_reflector.py` | Optional reflection via an OpenAI-compatible API (env vars `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `GEPA_REFLECT_MODEL`). |
 | `run_demo.py` | Entry point: wires system + reflector + trainset into GEPA and prints the evolution log. |
 | `pareto_demo.py` | Standalone illustration of greedy vs Pareto parent selection. |
@@ -83,6 +86,41 @@ python run_demo.py --llm
 ```
 
 Pure standard library; `requirements.txt` is empty on purpose.
+
+### Compile a DSPy predictor
+
+Install the optional SDK dependency in a virtual environment and launch the
+script by its path from the repository root. This keeps the SDK's installed
+`gepa` package separate from the standalone `gepa.py` teaching module.
+
+```bash
+python -m pip install -r sdk_example/requirements.txt
+python sdk_example/compile_geography.py
+python sdk_example/test_compile.py
+```
+
+The predictor reads place and region documents to answer a population
+question. A five-argument feedback metric returns a score and, for an
+incorrect answer, identifies the source sentence the model missed.
+`dspy.GEPA.compile` uses a three-example reflection minibatch, Pareto
+selection, and a budget of 24 metric calls. Questions are grouped by region
+into six training, three validation and three held-out examples. GEPA
+selects its instruction using the validation cases. The CLI then prints the
+individual held-out predictions before and after compilation.
+
+The default run uses two scripted student behaviors and a fixture reflection
+model that proposes one instruction in response to the diagnostic. This
+exercises the actual DSPy optimizer and provides a reproducible integration
+check. Its small synthetic scores measure the fixture.
+
+To send the synthetic geography inputs to an actual provider, set its
+credential in your environment (for example `OPENAI_API_KEY`) and select a
+DSPy model. The reflector defaults to the student model. Model requests
+consume provider quota.
+
+```bash
+python sdk_example/compile_geography.py --model openai/gpt-4.1-mini --reflection-model openai/gpt-4.1 --budget 48
+```
 
 ## Practical notes
 
