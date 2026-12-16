@@ -6,16 +6,11 @@ evolution**: optimize a compound AI system by letting a reflection model
 compressing every trajectory into one scalar reward and pushing gradients
 through model weights.
 
-Policy-gradient methods like GRPO reduce a ~5,000-token rollout (queries,
-retrieved documents, errors, judge rationales) to a single number -- one
-bit of signal per trajectory. GEPA's bet is that the trace is already a
-natural-language artifact, so the cheapest, highest-bandwidth learning
-signal is to hand the trace plus textual feedback to an LLM and ask
-"what went wrong, and how should the prompt change?" On compound systems
-this matches or beats weight-tuning RL with orders of magnitude fewer
-rollouts and zero training infrastructure. Important caveat: prompt
-evolution can only change *how you ask* -- if the base model lacks the
-capability entirely, you still need fine-tuning.
+Each rollout produces a score, a trace and a diagnostic message. For example,
+the trace can show that both queries retrieved the same document.
+The reflector uses that feedback to suggest a new instruction for the query
+writer. The optimizer tests the change on the same examples and leaves the
+model weights fixed.
 
 ## What's implemented
 
@@ -31,10 +26,10 @@ capability entirely, you still need fine-tuning.
   the first hop; still missing ..."). Diagnostic feedback is what makes
   reflection work -- with feedback like "wrong answer" the method decays
   into blind mutation.
-- **Pareto candidate selection**: keep every candidate that is best on at
-  least one training example (pruning strictly dominated ones) and sample
-  parents weighted by how many examples they win, so diverse partial
-  strategies survive instead of collapsing onto the single best average.
+- **Pareto candidate selection** removes a candidate if another does at least
+  as well on every example and better on at least one. The optimizer samples
+  parents in proportion to the number of examples on which they earn the
+  best score, including ties.
 - **An offline toy compound system** (`toy_task.py`): a two-module,
   two-hop QA pipeline over a tiny place/region knowledge base. The "LLM
   modules" are simulated by keying behavior off prompt contents, and a
@@ -61,17 +56,7 @@ capability entirely, you still need fine-tuning.
 
 ## Architecture
 
-```mermaid
-flowchart TD
-    POOL[("candidate pool<br/>(Pareto front of prompt sets)")] -->|"1. sample parent<br/>(weighted by per-example wins)"| PARENT[parent candidate]
-    PARENT -->|"2. round-robin module<br/>3. 3-example minibatch"| ROLL["rollouts on the compound system"]
-    ROLL --> MU["feedback fn mu_f:<br/>score + diagnostic text"]
-    MU -->|traces + feedback| REFL["reflector (mock or LLM):<br/>rewrite the module prompt"]
-    REFL --> CHILD[mutated candidate]
-    CHILD -->|"rerun same minibatch"| GATE{"beats parent?"}
-    GATE -->|yes: score on full trainset| POOL
-    GATE -->|no| DISCARD[discard]
-```
+![GEPA samples a parent from the Pareto pool and accepts a rewritten prompt only if it improves the same minibatch.](docs/architecture.svg)
 
 ## Run it
 
@@ -85,7 +70,7 @@ export OPENAI_API_KEY=sk-...     # and optionally OPENAI_BASE_URL / GEPA_REFLECT
 python run_demo.py --llm
 ```
 
-Pure standard library; `requirements.txt` is empty on purpose.
+The standalone demo uses only the Python standard library.
 
 ### Compile a DSPy predictor
 
